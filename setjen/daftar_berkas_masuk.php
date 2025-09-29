@@ -127,54 +127,93 @@ $user = mysqli_fetch_assoc($result);
                                     </thead>
                                     <tbody>
                                         <?php
-                                        $query = "SELECT * FROM berkas ORDER BY created_at DESC";
+                                        // Query tanpa CTE: ambil status terakhir per berkas
+                                        $query = "
+                                        SELECT b.*,
+                                                COALESCE(sb.tahap, 'masuk') AS tahap_terkini,
+                                                sb.urutan AS urutan_terkini,
+                                                sb.waktu  AS waktu_status
+                                        FROM berkas b
+                                        LEFT JOIN status_berkas sb
+                                            ON sb.id = (
+                                            SELECT s1.id
+                                            FROM status_berkas s1
+                                            WHERE s1.berkas_id = b.id
+                                            ORDER BY s1.waktu DESC, s1.id DESC
+                                            LIMIT 1
+                                            )
+                                        ORDER BY b.created_at DESC
+                                        ";
                                         $result = mysqli_query($koneksi, $query);
-                                        $counter = 0;
-
-                                        // Daftar status dan aksi yang akan dirotasi setiap 4 data
-                                        $statusPattern = array(
-                                            array('status' => 'selesai', 'badge' => 'badge-success'),
-                                            array('status' => 'revisi', 'badge' => 'badge-danger'),
-                                            array('status' => 'dalam verifikasi', 'badge' => 'badge-warning'),
-                                            array('status' => 'berkas kembali', 'badge' => 'badge-info')
-                                        );
-
+                                        if (!$result) {
+                                        echo "<tr><td colspan='8' class='text-center text-danger'>Query error: " . htmlspecialchars(mysqli_error($koneksi)) . "</td></tr>";
+                                        } else {
                                         while ($row = mysqli_fetch_assoc($result)) {
-                                            // Tentukan status dan badge berdasarkan pola setiap 4 data
-                                            $patternIndex = $counter % 4;
-                                            $status = $statusPattern[$patternIndex]['status'];
-                                            $badgeClass = $statusPattern[$patternIndex]['badge'];
-                                            $statusBadge = "<span class='badge $badgeClass'>" . ucfirst($status) . "</span>";
+                                            // Map badge dari tahap_terkini
+                                            $tahap = strtolower($row['tahap_terkini'] ?? '');
+                                            switch ($tahap) {
+                                            case 'final':
+                                                $badgeClass = 'badge-success';
+                                                $statusText = 'Selesai (Final)';
+                                                break;
+                                            case 'keluar':
+                                                $badgeClass = 'badge-danger';
+                                                $statusText = 'Revisi Keluar';
+                                                break;
+                                            case 'masuk':
+                                            default:
+                                                $badgeClass = 'badge-warning';
+                                                $statusText = 'Dalam Verifikasi';
+                                                break;
+                                            }
 
                                             echo "<tr>";
                                             echo "<td>" . date('d F Y, H:i:s', strtotime($row['created_at'])) . "</td>";
-                                            echo "<td>" . $row['nomor_berkas'] . "</td>";
-                                            echo "<td>" . $row['nomor_spp'] . "</td>";
-                                            echo "<td>" . $row['unit_kerja'] . "</td>";
-                                            echo "<td>" . $row['nama_pengolah'] . "</td>";
-                                            echo "<td>" . $row['keterangan'] . "</td>";
-                                            echo "<td class='text-center'>" . $statusBadge . "</td>";
+                                            echo "<td>" . htmlspecialchars($row['nomor_berkas']) . "</td>";
+                                            echo "<td>" . htmlspecialchars($row['nomor_spp']) . "</td>";
+                                            echo "<td>" . htmlspecialchars($row['unit_kerja']) . "</td>";
+                                            echo "<td>" . htmlspecialchars($row['nama_pengolah']) . "</td>";
+                                            echo "<td>" . htmlspecialchars($row['keterangan']) . "</td>";
+                                            echo "<td class='text-center'><span class='badge {$badgeClass}'>" . $statusText . "</span></td>";
 
-                                            // Tombol Aksi berdasarkan status pola
+                                            // Kolom Aksi
                                             echo "<td class='text-center'>";
-                                            echo "<a href='edit_berkas.php?id=" . $row['id'] . "' class='btn btn-warning btn-sm btn-action'><i class='fa-solid fa-pen-to-square'></i></a> ";
-                                            echo "<a href='hapus_berkas.php?id=" . $row['id'] . "' class='btn btn-danger btn-sm btn-action' onclick='return confirmDelete()'><i class='fa-solid fa-trash'></i></a> ";
-                                            echo "<a href='detail_berkas.php?id=" . $row['id'] . "' class='btn btn-info btn-sm btn-action'><i class='fa-solid fa-eye'></i></a> ";
+                                            echo "<a href='edit_berkas.php?id=" . (int)$row['id'] . "' class='btn btn-warning btn-sm btn-action' title='Edit'><i class='fa-solid fa-pen-to-square'></i></a> ";
+                                            echo "<a href='hapus_berkas.php?id=" . (int)$row['id'] . "' class='btn btn-danger btn-sm btn-action' onclick='return confirmDelete()' title='Hapus'><i class='fa-solid fa-trash'></i></a> ";
+                                            echo "<a href='detail_berkas.php?id=" . (int)$row['id'] . "' class='btn btn-info btn-sm btn-action' title='Detail'><i class='fa-solid fa-eye'></i></a> ";
 
-                                            // Tombol tambahan sesuai status pola (TANPA ID)
-                                            if ($status == 'revisi') {
-                                                echo "<a href='daftar_berkas_masuk.php' class='btn btn-success btn-sm btn-action'>Berkas Kembali</a>";
-                                            } elseif ($status == 'dalam verifikasi') {
-                                                echo "<a href='daftar_berkas_masuk.php' class='btn btn-primary btn-sm btn-action'>Revisi</a>";
+                                            // TOMBOL KONDISIONAL (sesuai tahap)
+                                            if ($tahap === 'masuk' || $tahap === '') {
+                                            // Revisi (keluar)
+                                            echo "<button
+                                                    class='btn btn-primary btn-sm btn-action'
+                                                    data-toggle='modal'
+                                                    data-target='#modalRevisiKeluar'
+                                                    data-id='" . (int)$row['id'] . "'
+                                                    title='Tandai Revisi (Berkas Keluar)'>
+                                                    Revisi
+                                                    </button>";
+                                            } elseif ($tahap === 'keluar') {
+                                            // Berkas Kembali (masuk)
+                                            echo "<button
+                                                    class='btn btn-success btn-sm btn-action'
+                                                    data-toggle='modal'
+                                                    data-target='#modalBerkasKembali'
+                                                    data-id='" . (int)$row['id'] . "'
+                                                    title='Tandai Berkas Kembali (Masuk)'>
+                                                    Berkas Kembali
+                                                    </button>";
                                             }
+                                            // tahap 'final' → tidak ada tombol tambahan
+
                                             echo "</td>";
                                             echo "</tr>";
-                                            $counter++;
                                         }
                                         mysqli_free_result($result);
-                                        mysqli_close($koneksi);
+                                        }
                                         ?>
-                                    </tbody>
+                                        </tbody>
+
                                 </table>
                             </div>
                         </div>
@@ -207,6 +246,95 @@ $user = mysqli_fetch_assoc($result);
             });
         });
     </script>
-</body>
+    <script>
+    $('#modalRevisiKeluar, #modalBerkasKembali').on('show.bs.modal', function (e) {
+        const button = $(e.relatedTarget);        // tombol yang diklik
+        const berkasId = button.data('id');       // ambil data-id dari tombol
 
+        console.log("Berkas ID dari tombol:", berkasId); // DEBUG
+
+        $(this).find('input[name="berkas_id"]').val(berkasId);
+
+        // cek apakah hidden input terisi
+        console.log("Nilai hidden input:", $(this).find('input[name="berkas_id"]').val());
+    });
+    </script>
+
+
+
+
+    <!-- Modal: Revisi (Berkas Keluar) -->
+    <div class="modal fade" id="modalRevisiKeluar" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog" role="document"><div class="modal-content">
+        <form method="post" action="revisi_keluar.php">
+        <div class="modal-header">
+            <h5 class="modal-title">Revisi (Berkas Keluar)</h5>
+            <button type="button" class="close" data-dismiss="modal"><span>&times;</span></button>
+        </div>
+        <div class="modal-body">
+            <input type="hidden" name="berkas_id" value="">
+            <small class="text-muted d-block mb-2">ID berkas: <span class="debug-id"></span></small>
+            <div class="form-group">
+            <label>Catatan Revisi</label>
+            <textarea name="catatan_revisi" class="form-control" required></textarea>
+            </div>
+            <div class="form-group">
+            <label>Nama</label>
+            <input type="text" name="nama" class="form-control" required>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-dismiss="modal">Batal</button>
+            <button type="submit" class="btn btn-primary">Simpan</button>
+        </div>
+        </form>
+    </div></div>
+    </div>
+
+    <!-- Modal: Berkas Kembali (Revisi Masuk) -->
+    <div class="modal fade" id="modalBerkasKembali" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog" role="document"><div class="modal-content">
+        <form method="post" action="berkas_kembali.php">
+        <div class="modal-header">
+            <h5 class="modal-title">Berkas Kembali (Revisi Masuk)</h5>
+            <button type="button" class="close" data-dismiss="modal"><span>&times;</span></button>
+        </div>
+        <div class="modal-body">
+            <input type="hidden" name="berkas_id" value="">
+            <div class="form-group">
+            <label>Tanggal Kembali</label>
+            <input type="datetime-local" name="tanggal_kembali" class="form-control" required>
+            </div>
+            <div class="form-group">
+            <label>Nama</label>
+            <input type="text" name="nama" class="form-control" required>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-dismiss="modal">Batal</button>
+            <button type="submit" class="btn btn-success">Simpan</button>
+        </div>
+        </form>
+    </div></div>
+    </div>
+
+
+    <script>
+    // Handle berkas_id for both modals separately
+    $(document).on('show.bs.modal', '#modalRevisiKeluar', function(e) {
+        const button = $(e.relatedTarget);
+        const berkasId = button.data('id');
+        $(this).find('input[name="berkas_id"]').val(berkasId);
+        console.log('RevisiKeluar berkas_id:', berkasId);
+    });
+
+    $(document).on('show.bs.modal', '#modalBerkasKembali', function(e) {
+        const button = $(e.relatedTarget);
+        const berkasId = button.data('id');
+        $(this).find('input[name="berkas_id"]').val(berkasId);
+        console.log('BerkasKembali berkas_id:', berkasId);
+    });
+    </script>
+
+</body>
 </html>

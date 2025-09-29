@@ -174,22 +174,6 @@ $user = mysqli_fetch_assoc($result_user);
                                             </div>
                                         </div>
 
-                                        <div class="form-group row">
-                                            <label class="col-sm-3 col-form-label">History Keluar Berkas</label>
-                                            <div class="col-sm-9">
-                                                <input type="text" name="history_keluar" class="form-control" placeholder="History Keluar Berkas"
-                                                    value="<?php echo htmlspecialchars($berkas['history_keluar'] ?? ''); ?>" readonly>
-                                            </div>
-                                        </div>
-
-                                        <div class="form-group row">
-                                            <label class="col-sm-3 col-form-label">History Masuk Berkas</label>
-                                            <div class="col-sm-9">
-                                                <input type="text" name="history_masuk" class="form-control" placeholder="History Masuk Berkas"
-                                                    value="<?php echo htmlspecialchars($berkas['history_masuk'] ?? ''); ?>" readonly>
-                                            </div>
-                                        </div>
-
                                         <div class="d-flex mb-3 justify-content-end">
                                             <!-- Tombol Tambah -->
                                             <a type="button" onclick="window.history.back()" class="btn btn-primary mr-2" style="background-color: #EAECF4; color: #5A5C69; border: 1px solid #d1d3e2;">Kembali</a>
@@ -204,6 +188,11 @@ $user = mysqli_fetch_assoc($result_user);
                             </div>
                         </div>
                     </div>
+                    <?php
+                    // Pastikan $berkas['id'] sudah ada dari query utama halaman detail
+                    $berkasId = (int)$berkas['id'];
+                    include __DIR__ . '/riwayat_status_berkas.php';
+                    ?>
                 </div>
             </div>
         </div>
